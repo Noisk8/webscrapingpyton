@@ -35,7 +35,7 @@ uvicorn app.main:app --reload --port 8080
 
 ### Demostración de uso
 
-https://raw.githubusercontent.com/Noisk8/webscrapingpyton/main/consulta_secop.mp4
+<video src="https://raw.githubusercontent.com/Noisk8/webscrapingpyton/main/consulta_secop.mp4" controls style="max-width: 100%; height: auto;"></video>
 
 Endpoints principales:
 

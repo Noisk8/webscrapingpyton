@@ -76,15 +76,20 @@
   <div id="toast" class="toast hidden"></div>
 
   <div id="modal-backdrop" class="modal-backdrop hidden"></div>
-  <div id="modal" class="modal hidden">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h3 id="modal-title">Detalle</h3>
-        <button type="button" class="close-btn" id="modal-close">×</button>
-      </div>
-      <div id="modal-body" class="modal-body"></div>
-    </div>
-  </div>
+ 
+  <script>
+    // Asegurar que el modal esté oculto al cargar la página
+    document.addEventListener('DOMContentLoaded', function() {
+      const modal = document.getElementById('modal');
+      const modalBackdrop = document.getElementById('modal-backdrop');
+      if (modal && !modal.classList.contains('hidden')) {
+        modal.classList.add('hidden');
+      }
+      if (modalBackdrop && !modalBackdrop.classList.contains('hidden')) {
+        modalBackdrop.classList.add('hidden');
+      }
+    });
+  </script>
   <script src="/static/app.js" defer></script>
 </body>
 </html>

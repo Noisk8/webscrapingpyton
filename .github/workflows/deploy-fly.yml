@@ -6,7 +6,35 @@ on:
   workflow_dispatch:
 
 jobs:
+  test:
+    name: Ejecutar pruebas
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Tk dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+
+      - name: Ejecutar suite de pruebas
+        run: |
+          python -m pytest tests/test_secop.py -v
+
   deploy:
+    name: Desplegar en Fly.io
+    needs: test
     runs-on: ubuntu-latest
     env:
       FLY_APP_NAME: webscrapingpyton-api

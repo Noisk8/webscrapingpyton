@@ -1,12 +1,17 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
-from urllib.parse import urlparse, parse_qs
-from datetime import datetime
-import requests
 import json
 import threading
 import webbrowser
 import re
+
+from app.core import (
+    DATASETS,
+    fetch_by_keyword,
+    fetch_from_open_data,
+    fetch_proveedor_por_nit,
+    normalize_proveedor,
+)
 
 # =========================
 # Configuración visual
@@ -22,348 +27,7 @@ BADGE_GREEN = "#16a34a"
 BADGE_RED = "#dc2626"
 BADGE_YELLOW = "#f59e0b"
 
-# =========================
-# Configuración de datasets
-# =========================
-
-DATASETS = {
-    "SECOP II - Procesos (p6dx-8zbt)": {
-        "id": "p6dx-8zbt",
-        "fields": [
-            "Notice UID",
-            "ID del proceso",
-            "Referencia",
-            "Entidad contratante",
-            "NIT entidad",
-            "Estado del procedimiento",
-            "Adjudicado",
-            "Proveedor adjudicado",
-            "NIT proveedor",
-            "Modalidad de contratación",
-            "Tipo de contrato",
-            "Objeto / descripción",
-            "Descripción del contrato",
-            "Valor del contrato",
-            "Presupuesto base",
-            "Duración",
-            "Ubicación",
-            "Fecha de publicación",
-            "Fecha de adjudicación",
-            "URL proceso",
-        ],
-        "currency_fields": {"Valor del contrato", "Presupuesto base"},
-        "type": "procesos",
-    },
-    "SECOP II - Contratos electrónicos (jbjy-vk9h)": {
-        "id": "jbjy-vk9h",
-        "fields": [
-            "Notice UID",
-            "ID del proceso",
-            "ID del contrato",
-            "Referencia",
-            "Entidad contratante",
-            "NIT entidad",
-            "Estado del contrato",
-            "Adjudicado",
-            "Proveedor adjudicado",
-            "NIT proveedor",
-            "Modalidad de contratación",
-            "Tipo de contrato",
-            "Objeto / descripción",
-            "Descripción del contrato",
-            "Valor del contrato",
-            "Valor facturado",
-            "Valor pagado",
-            "Valor pendiente de pago",
-            "Valor pago adelantado",
-            "Duración",
-            "Ubicación",
-            "Fecha de firma",
-            "Fecha de inicio",
-            "Fecha de fin",
-            "URL proceso",
-        ],
-        "currency_fields": {
-            "Valor del contrato",
-            "Valor facturado",
-            "Valor pagado",
-            "Valor pendiente de pago",
-            "Valor pago adelantado",
-        },
-        "type": "contratos",
-    },
-}
-
-# Dataset de proveedores registrados en SECOP II (Datos Abiertos)
-PROVEEDORES_DATASET_ID = "qmzu-gj57"
-
-
-# =========================
-# Funciones de normalización
-# =========================
-
-def get_notice_uid(url: str) -> str | None:
-    """Extrae noticeUID de la URL SECOP."""
-    parsed = urlparse(url)
-    params = parse_qs(parsed.query)
-    for key in ("noticeUID", "noticeUid", "noticeuid", "NoticeUID"):
-        if params.get(key):
-            return params[key][0]
-    return None
-
-
-def pick_first(row: dict, *keys):
-    """Devuelve el primer valor no vacío de las claves indicadas."""
-    for k in keys:
-        val = row.get(k)
-        if val not in (None, "", "NULL", "null"):
-            return val
-    return None
-
-
-def format_plazo(row: dict) -> str | None:
-    duracion = row.get("duracion")
-    unidad = row.get("unidad_de_duracion")
-    if duracion and unidad:
-        return f"{duracion} {unidad}"
-    if duracion:
-        return str(duracion)
-    return None
-
-
-def format_ubicacion(row: dict) -> str | None:
-    dep = row.get("departamento_entidad")
-    ciudad = row.get("ciudad_entidad")
-    parts = [p for p in [ciudad, dep] if p]
-    return ", ".join(parts) if parts else None
-
-
-def format_ubicacion_contrato(row: dict) -> str | None:
-    dep = row.get("departamento")
-    ciudad = row.get("ciudad")
-    parts = [p for p in [ciudad, dep] if p]
-    return ", ".join(parts) if parts else None
-
-
-def normalize_proceso(row: dict, notice_uid: str) -> dict:
-    """Mapea el registro crudo de Datos Abiertos a campos legibles (procesos)."""
-    objeto = pick_first(row, "nombre_del_procedimiento", "descripci_n_del_procedimiento")
-    descripcion = pick_first(row, "descripci_n_del_procedimiento", "nombre_del_procedimiento")
-    valor = pick_first(row, "valor_total_adjudicacion", "precio_base")
-    return {
-        "Notice UID": notice_uid,
-        "ID del proceso": row.get("id_del_proceso"),
-        "Referencia": row.get("referencia_del_proceso"),
-        "Entidad contratante": row.get("entidad"),
-        "NIT entidad": row.get("nit_entidad"),
-        "Estado del procedimiento": pick_first(
-            row, "estado_del_procedimiento", "estado_resumen"
-        ),
-        "Adjudicado": row.get("adjudicado"),
-        "Proveedor adjudicado": pick_first(
-            row, "nombre_del_proveedor", "nombre_del_adjudicador"
-        ),
-        "NIT proveedor": row.get("nit_del_proveedor_adjudicado"),
-        "Modalidad de contratación": row.get("modalidad_de_contratacion"),
-        "Tipo de contrato": row.get("tipo_de_contrato"),
-        "Objeto / descripción": objeto,
-        "Descripción del contrato": descripcion,
-        "Valor del contrato": valor,
-        "Presupuesto base": row.get("precio_base"),
-        "Duración": format_plazo(row),
-        "Ubicación": format_ubicacion(row),
-        "Fecha de publicación": row.get("fecha_de_publicacion_del"),
-        "Fecha de adjudicación": row.get("fecha_adjudicacion"),
-        "URL proceso": row.get("urlproceso", {}).get("url"),
-    }
-
-
-def normalize_contrato(row: dict, notice_uid: str) -> dict:
-    """Normaliza registros del dataset de contratos electrónicos (jbjy-vk9h)."""
-    return {
-        "Notice UID": notice_uid,
-        "ID del proceso": row.get("proceso_de_compra"),
-        "ID del contrato": row.get("id_contrato"),
-        "Referencia": row.get("referencia_del_contrato"),
-        "Entidad contratante": row.get("nombre_entidad"),
-        "NIT entidad": row.get("nit_entidad"),
-        "Estado del contrato": row.get("estado_contrato"),
-        "Adjudicado": row.get("adjudicado") or row.get("estado_contrato"),
-        "Proveedor adjudicado": row.get("proveedor_adjudicado"),
-        "NIT proveedor": row.get("documento_proveedor"),
-        "Modalidad de contratación": row.get("modalidad_de_contratacion"),
-        "Tipo de contrato": row.get("tipo_de_contrato"),
-        "Objeto / descripción": pick_first(
-            row, "objeto_del_contrato", "descripcion_del_proceso"
-        ),
-        "Descripción del contrato": pick_first(
-            row, "descripcion_del_proceso", "objeto_del_contrato"
-        ),
-        "Valor del contrato": row.get("valor_del_contrato"),
-        "Valor facturado": row.get("valor_facturado"),
-        "Valor pagado": row.get("valor_pagado"),
-        "Valor pendiente de pago": row.get("valor_pendiente_de_pago"),
-        "Valor pago adelantado": row.get("valor_de_pago_adelantado"),
-        "Duración": row.get("duraci_n_del_contrato"),
-        "Ubicación": format_ubicacion_contrato(row),
-        "Fecha de firma": row.get("fecha_de_firma"),
-        "Fecha de inicio": row.get("fecha_de_inicio_del_contrato"),
-        "Fecha de fin": row.get("fecha_de_fin_del_contrato"),
-        "URL proceso": row.get("urlproceso", {}).get("url"),
-    }
-
-
-def _extract_notice_from_row(row: dict) -> str:
-    """Intenta extraer noticeUID desde urlproceso.url en la fila."""
-    url = None
-    try:
-        url = row.get("urlproceso", {}).get("url")
-    except Exception:
-        url = None
-    if not url:
-        return "No disponible"
-    parsed = urlparse(url)
-    params = parse_qs(parsed.query)
-    for key in ("noticeUID", "noticeUid", "noticeuid", "NoticeUID"):
-        if params.get(key):
-            return params[key][0]
-    return "No disponible"
-
-
-# =========================
-# Funciones de consulta
-# =========================
-
-def fetch_from_open_data(url: str, dataset_key: str) -> dict:
-    """
-    Consulta Datos Abiertos con el noticeUID extraído de la URL
-    usando el dataset seleccionado.
-    Retorna un diccionario listo para mostrar.
-    """
-    if dataset_key not in DATASETS:
-        raise ValueError("Dataset no soportado.")
-
-    notice_uid = get_notice_uid(url)
-    if not notice_uid:
-        raise ValueError("No se encontró noticeUID en la URL SECOP.")
-
-    ds = DATASETS[dataset_key]
-    endpoint = f"https://www.datos.gov.co/resource/{ds['id']}.json"
-
-    params = {
-        "$limit": 1,
-        "$where": f"upper(urlproceso.url) like upper('%{notice_uid}%')",
-    }
-
-    resp = requests.get(endpoint, params=params, timeout=20)
-    resp.raise_for_status()
-    rows = resp.json()
-
-    if not rows:
-        raise RuntimeError(
-            "No se encontró el proceso/contrato en Datos Abiertos.\n"
-            "Asegúrate de que el noticeUID exista o intenta más tarde."
-        )
-
-    if ds["type"] == "procesos":
-        record = normalize_proceso(rows[0], notice_uid)
-    elif ds["type"] == "contratos":
-        record = normalize_contrato(rows[0], notice_uid)
-    else:
-        raise ValueError("Tipo de dataset no soportado.")
-
-    # Limpieza básica
-    for k, v in record.items():
-        if isinstance(v, str):
-            record[k] = v.strip()
-        if record[k] in ("", None):
-            record[k] = "No disponible"
-    record["Consultado"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    return record
-
-
-def fetch_by_keyword(term: str, dataset_key: str, limit: int = 25) -> list[dict]:
-    """Busca por palabra clave en campos relevantes y devuelve múltiples registros normalizados."""
-    if dataset_key not in DATASETS:
-        raise ValueError("Dataset no soportado.")
-    term = term.strip()
-    if not term:
-        raise ValueError("Debes ingresar una palabra clave.")
-
-    ds = DATASETS[dataset_key]
-    endpoint = f"https://www.datos.gov.co/resource/{ds['id']}.json"
-    like_pattern = term.replace("'", "''")
-
-    if ds["type"] == "procesos":
-        cols = [
-            "nombre_del_procedimiento",
-            "descripci_n_del_procedimiento",
-            "entidad",
-            "referencia_del_proceso",
-            "id_del_proceso",
-        ]
-    else:
-        cols = [
-            "objeto_del_contrato",
-            "descripcion_del_proceso",
-            "nombre_entidad",
-            "proveedor_adjudicado",
-            "referencia_del_contrato",
-            "id_contrato",
-        ]
-
-    where_clause = " OR ".join(
-        [f"upper({c}) like upper('%{like_pattern}%')" for c in cols]
-    )
-
-    params = {"$limit": limit, "$where": where_clause}
-    resp = requests.get(endpoint, params=params, timeout=20)
-    resp.raise_for_status()
-    rows = resp.json()
-
-    if not rows:
-        return []
-
-    records = []
-    for row in rows:
-        notice = _extract_notice_from_row(row)
-        if ds["type"] == "procesos":
-            record = normalize_proceso(row, notice)
-        else:
-            record = normalize_contrato(row, notice)
-        for k, v in record.items():
-            if isinstance(v, str):
-                record[k] = v.strip()
-            if record[k] in ("", None):
-                record[k] = "No disponible"
-        records.append(record)
-
-    return records
-
-
-def fetch_proveedor_por_nit(nit: str) -> dict | None:
-    """
-    Consulta Datos Abiertos (SECOP II – Proveedores Registrados)
-    por NIT y devuelve la fila cruda.
-    """
-    nit_clean = re.sub(r"\D", "", str(nit or ""))
-    if not nit_clean:
-        return None
-
-    endpoint = f"https://www.datos.gov.co/resource/{PROVEEDORES_DATASET_ID}.json"
-    params = {"$limit": 1, "nit": nit_clean}
-
-    try:
-        resp = requests.get(endpoint, params=params, timeout=15)
-        resp.raise_for_status()
-        rows = resp.json()
-    except Exception:
-        return None
-
-    if not rows:
-        return None
-
-    return rows[0]
+# La lógica de datasets, normalización y consulta vive en app/core.py
 
 
 # =========================
@@ -931,29 +595,76 @@ class SecopApp(tk.Tk):
 
     def _open_proveedor_dialog(self, nit: str, is_entity: bool = False):
         """
-        Abre una ventana con datos del NIT desde Datos Abiertos.
+        Consulta Datos Abiertos en segundo plano y abre una ventana con datos del NIT.
         Nota: el dataset qmzu-gj57 contiene proveedores, por lo que muchas entidades públicas
         no aparecerán.
         """
-        row = fetch_proveedor_por_nit(nit)
-        if not row:
-            who = "la entidad" if is_entity else "el proveedor"
-            messagebox.showinfo(
-                "Información no disponible",
-                f"No se encontró información en Datos Abiertos para {who} con NIT {nit}.\n"
-                "El dataset qmzu-gj57 solo publica proveedores registrados en SECOP II, "
-                "por lo que muchas entidades públicas no tienen ficha allí.",
-            )
-            return
+        self.status_var.set(f"Consultando proveedor {nit}...")
+        self._show_loader()
 
+        def worker():
+            try:
+                row = fetch_proveedor_por_nit(nit)
+            except SocrataTimeout as e:
+                self.after(0, lambda: self._hide_loader())
+                self.after(0, lambda: self.status_var.set("Error"))
+                self.after(
+                    0,
+                    lambda: messagebox.showerror(
+                        "Tiempo de espera agotado",
+                        str(e) + "\n\nIntenta nuevamente en unos momentos.",
+                    ),
+                )
+                return
+            except SocrataRateLimit as e:
+                self.after(0, lambda: self._hide_loader())
+                self.after(0, lambda: self.status_var.set("Error"))
+                self.after(
+                    0,
+                    lambda: messagebox.showerror(
+                        "Límite de solicitudes excedido",
+                        str(e) + "\n\nEspera un momento y vuelve a intentarlo.",
+                    ),
+                )
+                return
+            except (SocrataHTTPError, SocrataUnexpectedResponse) as e:
+                self.after(0, lambda: self._hide_loader())
+                self.after(0, lambda: self.status_var.set("Error"))
+                self.after(
+                    0,
+                    lambda: messagebox.showerror(
+                        "Error al consultar Datos Abiertos",
+                        str(e),
+                    ),
+                )
+                return
+
+            def finish():
+                self._hide_loader()
+                self.status_var.set("Listo")
+                if not row:
+                    who = "la entidad" if is_entity else "el proveedor"
+                    messagebox.showinfo(
+                        "Información no disponible",
+                        f"No se encontró información en Datos Abiertos para {who} con NIT {nit}.\n"
+                        "El dataset qmzu-gj57 solo publica proveedores registrados en SECOP II, "
+                        "por lo que muchas entidades públicas no tienen ficha allí.",
+                    )
+                    return
+                self._show_proveedor_window(nit, row)
+
+            self.after(0, finish)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_proveedor_window(self, nit: str, row: dict):
         top = tk.Toplevel(self)
         top.title(f"Proveedor SECOP II – NIT {nit}")
         top.configure(bg=BG_COLOR)
-        top.geometry("500x400")
+        top.geometry("560x480")
 
         style = ttk.Style(top)
         style.configure("ProvCard.TFrame", background=CARD_BG, relief="solid", borderwidth=1)
-        style.configure("ProvInner.TFrame", background=CARD_BG, relief="flat", borderwidth=0)
         style.configure("ProvTitle.TLabel", background=CARD_BG, foreground=TEXT_MAIN,
                         font=("Segoe UI", 11, "bold"))
         style.configure("ProvField.TLabel", background=CARD_BG, foreground=TEXT_MUTED,
@@ -961,53 +672,33 @@ class SecopApp(tk.Tk):
         style.configure("ProvValue.TLabel", background=CARD_BG, foreground=TEXT_MAIN,
                         font=("Segoe UI", 9))
 
-        container = ttk.Frame(top, padding=12)
-        container.pack(fill="both", expand=True)
-        container.columnconfigure(0, weight=1)
-        container.rowconfigure(1, weight=1)
+        outer = ttk.Frame(top, padding=12)
+        outer.pack(fill="both", expand=True)
+        outer.columnconfigure(0, weight=1)
+        outer.rowconfigure(0, weight=1)
 
-        card = ttk.Frame(container, style="ProvCard.TFrame", padding=(16, 12))
-        card.grid(row=0, column=0, sticky="nsew")
+        canvas = tk.Canvas(outer, background=BG_COLOR, highlightthickness=0)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        vscroll = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+        vscroll.grid(row=0, column=1, sticky="ns")
+        canvas.configure(yscrollcommand=vscroll.set)
+
+        card = ttk.Frame(canvas, style="ProvCard.TFrame", padding=(16, 12))
+        win_id = canvas.create_window((0, 0), window=card, anchor="nw")
         card.columnconfigure(1, weight=1)
+        card.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfig(win_id, width=e.width))
 
         ttk.Label(
             card,
-            text=f"Proveedor registrado en SECOP II",
+            text="Proveedor registrado en SECOP II",
             style="ProvTitle.TLabel",
         ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
 
-        # Mostrar algunos campos "bonitos" primero si existen
-        def get_any(key_candidates):
-            for k in row.keys():
-                for cand in key_candidates:
-                    if k.lower() == cand:
-                        return row.get(k)
-            return None
-
-        nombre = get_any(["nombre", "nombre_proveedor"])
-        ubicacion = get_any(["ubicacion", "ubicaci_n"])
-        tipo_empresa = get_any(["tipo_empresa", "tipo_de_empresa"])
-        es_pyme = get_any(["espyme", "es_pyme"])
-        departamento = get_any(["departamento"])
-        municipio = get_any(["municipio"])
-        fecha_creacion = get_any(["fecha_creacion", "fecha_de_creacion", "fecha_registro"])
-        pais = get_any(["pais"])
-
-        pretty = [
-            ("NIT", nit),
-            ("Nombre", nombre),
-            ("Tipo de empresa", tipo_empresa),
-            ("Es PyME", es_pyme),
-            ("Ubicación", ubicacion),
-            ("País", pais),
-            ("Departamento", departamento),
-            ("Municipio", municipio),
-            ("Fecha de creación", fecha_creacion),
-        ]
-
+        normalized = normalize_proveedor(row)
         row_idx = 1
-        for label, value in pretty:
-            if not value:
+        for label, value in normalized.items():
+            if not value or value == "No disponible":
                 continue
             ttk.Label(card, text=f"{label}:", style="ProvField.TLabel").grid(
                 row=row_idx, column=0, sticky="nw", pady=(2, 0)
@@ -1017,13 +708,11 @@ class SecopApp(tk.Tk):
             )
             row_idx += 1
 
-        # Separador
         ttk.Separator(card, orient="horizontal").grid(
             row=row_idx, column=0, columnspan=2, sticky="ew", pady=(8, 4)
         )
         row_idx += 1
 
-        # Mostrar el resto de campos crudos para transparencia
         ttk.Label(
             card,
             text="Campos del dataset:",
@@ -1032,10 +721,8 @@ class SecopApp(tk.Tk):
         row_idx += 1
 
         for k, v in row.items():
-            if k.startswith(":"):
-                continue  # metadatos de Socrata
-            if k.lower() in ("nit",):
-                continue  # ya mostrado
+            if k.startswith(":") or k.lower() == "nit":
+                continue
             label = k.replace("_", " ").title()
             ttk.Label(card, text=f"{label}:", style="ProvField.TLabel").grid(
                 row=row_idx, column=0, sticky="nw"
@@ -1071,8 +758,9 @@ class SecopApp(tk.Tk):
             return str(value)
 
     def on_save(self):
-        """Guarda el primer resultado en JSON."""
-        if not self.last_record:
+        """Guarda los resultados actuales (uno o múltiples) en JSON."""
+        data = self.records if len(self.records) > 1 else self.last_record
+        if not data:
             messagebox.showwarning("Sin datos", "No hay resultados para descargar.")
             return
         path = filedialog.asksaveasfilename(
@@ -1084,7 +772,7 @@ class SecopApp(tk.Tk):
             return
         try:
             with open(path, "w", encoding="utf-8") as f:
-                json.dump(self.last_record, f, ensure_ascii=False, indent=2)
+                json.dump(data, f, ensure_ascii=False, indent=2)
             messagebox.showinfo("Guardado", f"Consulta guardada en:\n{path}")
         except Exception as e:
             messagebox.showerror("Error", f"No se pudo guardar: {e}")

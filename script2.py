@@ -1,242 +1,29 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
-from urllib.parse import urlparse, parse_qs
 from datetime import datetime
-import requests
 import json
 from tkinter import filedialog
 import threading
 import webbrowser
 import re
+import sys
+import os
 
-# Configuración de datasets disponibles
-# Puedes ampliar fácilmente agregando más fuentes de datos abiertos.
-DATASETS = {
-    "SECOP II - Procesos (p6dx-8zbt)": {
-        "id": "p6dx-8zbt",
-        "fields": [
-            "Notice UID",
-            "ID del proceso",
-            "Referencia",
-            "Entidad contratante",
-            "NIT entidad",
-            "Estado del procedimiento",
-            "Adjudicado",
-            "Proveedor adjudicado",
-            "NIT proveedor",
-            "Modalidad de contratación",
-            "Tipo de contrato",
-            "Objeto / descripción",
-            "Descripción del contrato",
-            "Valor del contrato",
-            "Presupuesto base",
-            "Duración",
-            "Ubicación",
-            "Fecha de publicación",
-            "Fecha de adjudicación",
-            "URL proceso",
-        ],
-        "currency_fields": {"Valor del contrato", "Presupuesto base"},
-        "type": "procesos",
-    },
-    "SECOP II - Contratos electrónicos (jbjy-vk9h)": {
-        "id": "jbjy-vk9h",
-        "fields": [
-            "Notice UID",
-            "ID del proceso",
-            "ID del contrato",
-            "Referencia",
-            "Entidad contratante",
-            "NIT entidad",
-            "Estado del contrato",
-            "Adjudicado",
-            "Proveedor adjudicado",
-            "NIT proveedor",
-            "Modalidad de contratación",
-            "Tipo de contrato",
-            "Objeto / descripción",
-            "Descripción del contrato",
-            "Valor del contrato",
-            "Valor facturado",
-            "Valor pagado",
-            "Valor pendiente de pago",
-            "Valor pago adelantado",
-            "Duración",
-            "Ubicación",
-            "Fecha de firma",
-            "Fecha de inicio",
-            "Fecha de fin",
-            "URL proceso",
-        ],
-        "currency_fields": {
-            "Valor del contrato",
-            "Valor facturado",
-            "Valor pagado",
-            "Valor pendiente de pago",
-            "Valor pago adelantado",
-        },
-        "type": "contratos",
-    },
-}
+# Asegurar que el directorio raíz esté en el path para importar app.core
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from app.core import (
+    DATASETS,
+    DEFAULT_DATASET,
+    fetch_from_open_data,
+    SocrataTimeout,
+    SocrataRateLimit,
+    SocrataHTTPError,
+    SocrataUnexpectedResponse,
+)
 
-def get_notice_uid(url: str) -> str | None:
-    """Extrae noticeUID de la URL."""
-    parsed = urlparse(url)
-    params = parse_qs(parsed.query)
-    for key in ("noticeUID", "noticeUid", "noticeuid", "NoticeUID"):
-        if params.get(key):
-            return params[key][0]
-    return None
-
-
-def pick_first(row: dict, *keys):
-    """Devuelve el primer valor no vacío de las claves indicadas."""
-    for k in keys:
-        val = row.get(k)
-        if val not in (None, "", "NULL", "null"):
-            return val
-    return None
-
-
-def format_plazo(row: dict) -> str | None:
-    duracion = row.get("duracion")
-    unidad = row.get("unidad_de_duracion")
-    if duracion and unidad:
-        return f"{duracion} {unidad}"
-    if duracion:
-        return str(duracion)
-    return None
-
-
-def format_ubicacion(row: dict) -> str | None:
-    dep = row.get("departamento_entidad")
-    ciudad = row.get("ciudad_entidad")
-    parts = [p for p in [ciudad, dep] if p]
-    return ", ".join(parts) if parts else None
-
-
-def format_ubicacion_contrato(row: dict) -> str | None:
-    dep = row.get("departamento")
-    ciudad = row.get("ciudad")
-    parts = [p for p in [ciudad, dep] if p]
-    return ", ".join(parts) if parts else None
-
-
-def normalize_proceso(row: dict, notice_uid: str) -> dict:
-    """Mapea el registro crudo de Datos Abiertos a campos legibles."""
-    objeto = pick_first(row, "nombre_del_procedimiento", "descripci_n_del_procedimiento")
-    descripcion = pick_first(row, "descripci_n_del_procedimiento", "nombre_del_procedimiento")
-    valor = pick_first(row, "valor_total_adjudicacion", "precio_base")
-    return {
-        "Notice UID": notice_uid,
-        "ID del proceso": row.get("id_del_proceso"),
-        "Referencia": row.get("referencia_del_proceso"),
-        "Entidad contratante": row.get("entidad"),
-        "NIT entidad": row.get("nit_entidad"),
-        "Estado del procedimiento": pick_first(
-            row, "estado_del_procedimiento", "estado_resumen"
-        ),
-        "Adjudicado": row.get("adjudicado"),
-        "Proveedor adjudicado": pick_first(
-            row, "nombre_del_proveedor", "nombre_del_adjudicador"
-        ),
-        "NIT proveedor": row.get("nit_del_proveedor_adjudicado"),
-        "Modalidad de contratación": row.get("modalidad_de_contratacion"),
-        "Tipo de contrato": row.get("tipo_de_contrato"),
-        "Objeto / descripción": objeto,
-        "Descripción del contrato": descripcion,
-        "Valor del contrato": valor,
-        "Presupuesto base": row.get("precio_base"),
-        "Duración": format_plazo(row),
-        "Ubicación": format_ubicacion(row),
-        "Fecha de publicación": row.get("fecha_de_publicacion_del"),
-        "Fecha de adjudicación": row.get("fecha_adjudicacion"),
-        "URL proceso": row.get("urlproceso", {}).get("url"),
-    }
-
-
-def normalize_contrato(row: dict, notice_uid: str) -> dict:
-    """Normaliza registros del dataset de contratos electrónicos (jbjy-vk9h)."""
-    return {
-        "Notice UID": notice_uid,
-        "ID del proceso": row.get("proceso_de_compra"),
-        "ID del contrato": row.get("id_contrato"),
-        "Referencia": row.get("referencia_del_contrato"),
-        "Entidad contratante": row.get("nombre_entidad"),
-        "NIT entidad": row.get("nit_entidad"),
-        "Estado del contrato": row.get("estado_contrato"),
-        "Adjudicado": row.get("adjudicado") or row.get("estado_contrato"),
-        "Proveedor adjudicado": row.get("proveedor_adjudicado"),
-        "NIT proveedor": row.get("documento_proveedor"),
-        "Modalidad de contratación": row.get("modalidad_de_contratacion"),
-        "Tipo de contrato": row.get("tipo_de_contrato"),
-        "Objeto / descripción": pick_first(
-            row, "objeto_del_contrato", "descripcion_del_proceso"
-        ),
-        "Descripción del contrato": pick_first(
-            row, "descripcion_del_proceso", "objeto_del_contrato"
-        ),
-        "Valor del contrato": row.get("valor_del_contrato"),
-        "Valor facturado": row.get("valor_facturado"),
-        "Valor pagado": row.get("valor_pagado"),
-        "Valor pendiente de pago": row.get("valor_pendiente_de_pago"),
-        "Valor pago adelantado": row.get("valor_de_pago_adelantado"),
-        "Duración": row.get("duraci_n_del_contrato"),
-        "Ubicación": format_ubicacion_contrato(row),
-        "Fecha de firma": row.get("fecha_de_firma"),
-        "Fecha de inicio": row.get("fecha_de_inicio_del_contrato"),
-        "Fecha de fin": row.get("fecha_de_fin_del_contrato"),
-        "URL proceso": row.get("urlproceso", {}).get("url"),
-    }
-
-
-def fetch_from_open_data(url: str, dataset_key: str) -> dict:
-    """
-    Consulta Datos Abiertos con el noticeUID extraído de la URL
-    usando el dataset seleccionado.
-    Retorna un diccionario listo para mostrar.
-    """
-    if dataset_key not in DATASETS:
-        raise ValueError("Dataset no soportado.")
-
-    notice_uid = get_notice_uid(url)
-    if not notice_uid:
-        raise ValueError("No se encontró noticeUID en la URL.")
-
-    ds = DATASETS[dataset_key]
-    endpoint = f"https://www.datos.gov.co/resource/{ds['id']}.json"
-
-    params = {
-        "$limit": 1,
-        "$where": f"upper(urlproceso.url) like upper('%{notice_uid}%')",
-    }
-
-    resp = requests.get(endpoint, params=params, timeout=20)
-    resp.raise_for_status()
-    rows = resp.json()
-
-    if not rows:
-        raise RuntimeError(
-            "No se encontró el proceso/contrato en Datos Abiertos.\n"
-            "Asegúrate de que el noticeUID exista o intenta más tarde."
-        )
-
-    if ds["type"] == "procesos":
-        record = normalize_proceso(rows[0], notice_uid)
-    elif ds["type"] == "contratos":
-        record = normalize_contrato(rows[0], notice_uid)
-    else:
-        raise ValueError("Tipo de dataset no soportado.")
-
-    # Limpieza básica
-    for k, v in record.items():
-        if isinstance(v, str):
-            record[k] = v.strip()
-        if record[k] in ("", None):
-            record[k] = "No disponible"
-    record["Consultado"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    return record
+# La lógica de datasets, normalización y consulta vive en app/core.py
 
 
 class SecopApp(tk.Tk):
@@ -478,8 +265,9 @@ class SecopApp(tk.Tk):
 
     def _build_nit_url(self, nit: str) -> str:
         """Genera un enlace para consultar NIT en directorios públicos."""
-        # RUES es confiable para NIT en Colombia
-        return f"https://www.rues.org.co/consultas?nit={nit}"
+        # RUES no soporta consultas directas por parámetros URL (?nit=...).
+        # Llevamos al usuario a la página principal de RUES donde el buscador está visible.
+        return "https://www.rues.org.co/"
 
     def _insert_link(self, idx: int, value: str, url: str | None):
         """Inserta texto como enlace clicable en el Text."""

@@ -1,95 +1,339 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Analizador SECOP – Web</title>
+  <title>Analizador SECOP II · Explorador de Contratación Pública</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <div class="page">
-    <header class="hero">
-      <div>
-        <p class="eyebrow">Datos Abiertos Colombia</p>
-        <h1>Analizador SECOP II</h1>
-        <p class="lede">Consulta procesos y contratos por URL/noticeUID o por palabra clave. Alimentado por los datasets abiertos de SECOP II.</p>
-        <div class="links">
-          <a href="/docs" target="_blank">Ver API Docs</a>
-          <a href="https://www.datos.gov.co/Contracting-Processes/SECOP-II-Procesos/p6dx-8zbt" target="_blank">Dataset p6dx-8zbt</a>
-          <a href="https://www.datos.gov.co/Government/SECOP-II-Contratos-electr-nicos/jbjy-vk9h" target="_blank">Dataset jbjy-vk9h</a>
+  <!-- Barra superior fija -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="16" y1="13" x2="8" y2="13"/>
+            <line x1="16" y1="17" x2="8" y2="17"/>
+            <polyline points="10 9 9 9 8 9"/>
+          </svg>
+        </div>
+        <div>
+          <span class="brand-title">Analizador SECOP II</span>
+          <span class="brand-sub">Datos Abiertos Colombia</span>
         </div>
       </div>
-      <div class="badge">API + UI</div>
-    </header>
 
-    <main>
-      <section class="card">
-        <form id="search-form">
-          <div class="field">
-            <label for="query">URL SECOP II o palabra clave</label>
-            <input id="query" name="query" type="text" placeholder="https://community.secop.gov.co/..." required>
-          </div>
+      <nav class="topbar-actions" aria-label="Navegación rápida">
+        <a class="nav-link" href="https://www.datos.gov.co/Contracting-Processes/SECOP-II-Procesos/p6dx-8zbt" target="_blank" rel="noopener noreferrer">Procesos ↗</a>
+        <a class="nav-link" href="https://www.datos.gov.co/Government/SECOP-II-Contratos-electr-nicos/jbjy-vk9h" target="_blank" rel="noopener noreferrer">Contratos ↗</a>
+        <a class="nav-link" href="/docs" target="_blank" rel="noopener noreferrer">API Docs</a>
+        <button id="theme-toggle" class="icon-btn" type="button" title="Cambiar tema claro/oscuro" aria-label="Cambiar tema claro u oscuro">
+          <svg id="theme-icon-sun" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+          </svg>
+          <svg id="theme-icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </nav>
+    </div>
+  </header>
 
-          <div class="field grid">
-            <div>
-              <label>Modo</label>
-              <div class="inline">
-                <label><input type="radio" name="mode" value="url" checked> URL / noticeUID</label>
-                <label><input type="radio" name="mode" value="keyword"> Palabra clave</label>
-              </div>
-            </div>
-            <div>
-              <label for="dataset">Dataset</label>
-              <select id="dataset" name="dataset"></select>
-            </div>
-            <div id="limit-wrapper" class="hidden">
-              <label for="limit">Límite</label>
-              <input id="limit" name="limit" type="number" value="20" min="1" max="50">
-            </div>
-          </div>
-
-          <div class="actions">
-            <div class="status" id="status">Listo.</div>
-            <button type="submit">Buscar</button>
-          </div>
-        </form>
-      </section>
-
-      <section class="card results">
-        <div class="results-header">
-          <div>
-            <p class="eyebrow">Resultados</p>
-            <h2 id="results-title">Aún no hay resultados.</h2>
-          </div>
-          <div class="pill" id="dataset-pill">—</div>
+  <main class="page">
+    <!-- Hero / Centro de búsqueda -->
+    <section class="search-panel card">
+      <div class="search-panel-head">
+        <div>
+          <p class="eyebrow">Veeduría y Análisis Contractual</p>
+          <h1>Explora procesos, contratos y proveedores del Estado</h1>
+          <p class="lede">Consulta información oficial en tiempo real desde Datos Abiertos sin CAPTCHAs ni bloqueos. Cambia entre vista ejecutiva de tarjetas o tabla analítica.</p>
         </div>
-        <div id="results-grid" class="results-grid">
-          <!-- Cards render here -->
+        <div class="status-pill" id="status-pill">
+          <span class="status-dot" id="status-dot"></span>
+          <span id="status">Listo</span>
         </div>
-      </section>
-    </main>
+      </div>
+
+      <!-- Selector de modo tipo pestañas -->
+      <div class="mode-tabs" role="tablist" aria-label="Modo de búsqueda">
+        <button type="button" class="mode-tab active" data-mode="keyword" role="tab" aria-selected="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          Palabra clave
+        </button>
+        <button type="button" class="mode-tab" data-mode="url" role="tab" aria-selected="false">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          URL / noticeUID
+        </button>
+        <button type="button" class="mode-tab" data-mode="provider" role="tab" aria-selected="false">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          Proveedor por NIT
+        </button>
+      </div>
+
+      <form id="search-form" class="search-form">
+        <div class="search-row">
+          <div class="input-with-icon grow">
+            <svg class="input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="query" name="query" type="text" autocomplete="off" placeholder="Ej: tecnología, hospital, alcaldía, CO1.PCCNTR...">
+            <button id="clear-query-btn" class="clear-input hidden" type="button" title="Limpiar búsqueda" aria-label="Limpiar texto">×</button>
+          </div>
+
+          <div id="dataset-wrapper" class="select-group">
+            <label class="sr-only" for="dataset">Dataset</label>
+            <select id="dataset" name="dataset"></select>
+          </div>
+
+          <div id="limit-wrapper" class="limit-group">
+            <label class="sr-only" for="limit">Resultados por página</label>
+            <select id="limit" name="limit" title="Resultados por página">
+              <option value="12">12 / pág</option>
+              <option value="20" selected>20 / pág</option>
+              <option value="50">50 / pág</option>
+              <option value="100">100 / pág</option>
+            </select>
+          </div>
+
+          <button id="toggle-filters-btn" type="button" class="btn-secondary" aria-expanded="false" aria-controls="advanced-filters">
+            Filtros <span id="filters-badge" class="filter-badge hidden">0</span>
+          </button>
+
+          <button id="submit-btn" type="submit" class="btn-primary">
+            <span class="btn-label">Buscar</span>
+          </button>
+        </div>
+
+        <!-- Panel colapsable de filtros avanzados en servidor -->
+        <div id="advanced-filters" class="advanced-filters hidden">
+          <div class="filters-grid">
+            <div class="filter-field">
+              <label for="filter-departamento">Departamento</label>
+              <input id="filter-departamento" type="text" list="departamentos-list" placeholder="Ej: Antioquia, Bogotá D.C.">
+              <datalist id="departamentos-list">
+                <option value="Distrito Capital de Bogotá"></option>
+                <option value="Antioquia"></option>
+                <option value="Valle del Cauca"></option>
+                <option value="Cundinamarca"></option>
+                <option value="Atlántico"></option>
+                <option value="Santander"></option>
+                <option value="Bolívar"></option>
+                <option value="Boyacá"></option>
+                <option value="Tolima"></option>
+                <option value="Nariño"></option>
+                <option value="Meta"></option>
+                <option value="Caldas"></option>
+                <option value="Risaralda"></option>
+                <option value="Cauca"></option>
+              </datalist>
+            </div>
+            <div class="filter-field">
+              <label for="filter-modalidad">Modalidad de contratación</label>
+              <select id="filter-modalidad">
+                <option value="">Todas las modalidades</option>
+                <option value="Contratación directa">Contratación directa</option>
+                <option value="Mínima cuantía">Mínima cuantía</option>
+                <option value="Selección abreviada">Selección abreviada</option>
+                <option value="Licitación pública">Licitación pública</option>
+                <option value="Concurso de méritos">Concurso de méritos</option>
+                <option value="Contratación régimen especial">Régimen especial</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="filter-fecha-desde">Fecha desde</label>
+              <input id="filter-fecha-desde" type="date">
+            </div>
+            <div class="filter-field">
+              <label for="filter-fecha-hasta">Fecha hasta</label>
+              <input id="filter-fecha-hasta" type="date">
+            </div>
+            <div class="filter-field">
+              <label for="filter-valor-min">Valor mínimo (COP)</label>
+              <input id="filter-valor-min" type="number" min="0" step="100000" placeholder="Ej: 10000000">
+            </div>
+            <div class="filter-field">
+              <label for="filter-valor-max">Valor máximo (COP)</label>
+              <input id="filter-valor-max" type="number" min="0" step="100000" placeholder="Ej: 500000000">
+            </div>
+          </div>
+          <div class="filters-actions">
+            <span class="mode-hint" style="margin:0;">Puedes consultar usando solo filtros avanzados sin escribir palabra clave.</span>
+            <button id="clear-filters-btn" type="button" class="text-btn">Limpiar filtros</button>
+          </div>
+        </div>
+
+        <p id="mode-hint" class="mode-hint">
+          Busca por objeto del contrato, entidad contratante, proveedor, referencia o ID del proceso.
+        </p>
+
+        <!-- Sugerencias rápidas e historial -->
+        <div class="quick-row">
+          <div class="chips-group" id="quick-examples">
+            <span class="chips-label">Ejemplos:</span>
+            <button type="button" class="chip" data-term="tecnología">tecnología</button>
+            <button type="button" class="chip" data-term="salud">salud</button>
+            <button type="button" class="chip" data-term="mantenimiento">mantenimiento</button>
+            <button type="button" class="chip" data-term="seguridad">seguridad</button>
+          </div>
+          <div class="chips-group hidden" id="history-bar">
+            <span class="chips-label">Recientes:</span>
+            <div id="history-chips" class="history-chips"></div>
+            <button type="button" id="clear-history-btn" class="text-btn" title="Borrar historial">Limpiar</button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- KPIs de resumen (se muestran cuando hay resultados) -->
+    <section id="summary-strip" class="summary-strip hidden" aria-label="Resumen de resultados">
+      <div class="kpi-card">
+        <span class="kpi-label">Registros en vista</span>
+        <strong class="kpi-value" id="kpi-count">0</strong>
+        <span class="kpi-sub" id="kpi-dataset">—</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Valor acumulado (página)</span>
+        <strong class="kpi-value tabular" id="kpi-total-value">$0</strong>
+        <span class="kpi-sub">Suma de valores contractuales</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Entidades distintas</span>
+        <strong class="kpi-value" id="kpi-entities">0</strong>
+        <span class="kpi-sub">Compradores públicos en vista</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Proveedores identificados</span>
+        <strong class="kpi-value" id="kpi-suppliers">0</strong>
+        <span class="kpi-sub">Con adjudicación o contratista</span>
+      </div>
+    </section>
+
+    <!-- Barra de resultados y controles -->
+    <section id="results-section" class="card results-panel">
+      <div class="results-toolbar">
+        <div class="results-heading">
+          <h2 id="results-title">Realiza una consulta para comenzar</h2>
+          <p id="results-subtitle" class="results-subtitle">Selecciona un ejemplo o ingresa una palabra clave, URL SECOP II o NIT.</p>
+        </div>
+
+        <div id="toolbar-controls" class="toolbar-controls hidden">
+          <!-- Filtro local rápido -->
+          <div class="filter-box">
+            <input id="local-filter" type="search" placeholder="Filtrar en esta página (entidad, NIT, objeto...)" aria-label="Filtrar resultados cargados">
+          </div>
+
+          <select id="status-filter" aria-label="Filtrar por estado">
+            <option value="">Todos los estados</option>
+          </select>
+
+          <select id="sort-select" aria-label="Ordenar resultados">
+            <option value="default">Orden estándar (ID)</option>
+            <option value="recent">Más recientes primero</option>
+            <option value="value_desc">Mayor valor primero</option>
+            <option value="value_asc">Menor valor primero</option>
+          </select>
+
+          <!-- Cambiador de vista -->
+          <div class="view-switcher" role="group" aria-label="Cambiar vista de resultados">
+            <button type="button" class="view-btn active" data-view="cards" title="Vista de tarjetas">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+              Tarjetas
+            </button>
+            <button type="button" class="view-btn" data-view="table" title="Vista de tabla">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+              Tabla
+            </button>
+          </div>
+
+          <div class="export-group">
+            <button id="export-csv-btn" class="btn-secondary" type="button" title="Descargar CSV desde la API">
+              Exportar CSV
+            </button>
+            <button id="export-json-btn" class="btn-secondary" type="button" title="Descargar JSON de la vista actual">
+              JSON
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Contenedor principal de resultados -->
+      <div id="results-container" class="results-container">
+        <div class="empty-state">
+          <div class="empty-illustration" aria-hidden="true">
+            <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              <path d="M8 11h6M11 8v6"/>
+            </svg>
+          </div>
+          <h3>Explora la contratación pública en segundos</h3>
+          <p>Puedes buscar procesos o contratos por palabra clave, pegar directamente la URL de un proceso de SECOP II o verificar un proveedor por su NIT.</p>
+        </div>
+      </div>
+
+      <!-- Paginación -->
+      <div id="pagination-bar" class="pagination-bar hidden">
+        <span id="pagination-info" class="pagination-info">Mostrando 0 resultados</span>
+        <div class="pagination-actions">
+          <button id="prev-page-btn" type="button" class="btn-secondary" disabled>← Anterior</button>
+          <span id="page-indicator" class="page-indicator">Página 1</span>
+          <button id="next-page-btn" type="button" class="btn-secondary" disabled>Siguiente →</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast de notificaciones -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Selector de contratos cuando varios comparten el mismo noticeUID -->
+  <div id="contract-selector" class="card hidden" role="region" aria-label="Seleccionar contrato">
+    <div class="search-panel-head">
+      <div>
+        <p class="eyebrow">Varios contratos para el mismo aviso</p>
+        <h3 id="contract-selector-title">Selecciona un contrato</h3>
+        <p id="contract-selector-hint" class="lede">El aviso tiene varios contratos asociados. Elige el ID de contrato que deseas consultar.</p>
+      </div>
+    </div>
+    <div id="contract-selector-list" class="contract-list"></div>
+    <div class="filters-actions">
+      <button id="contract-selector-cancel" type="button" class="text-btn">Usar primero disponible</button>
+    </div>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
+  <!-- Drawer lateral de detalle completo -->
+  <div id="drawer-backdrop" class="backdrop hidden"></div>
+  <aside id="detail-drawer" class="drawer hidden" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+    <div class="drawer-header">
+      <div>
+        <div id="drawer-badges" class="drawer-badges"></div>
+        <h3 id="drawer-title">Detalle del registro</h3>
+        <p id="drawer-subtitle" class="drawer-subtitle"></p>
+      </div>
+      <button id="drawer-close" class="close-btn" type="button" aria-label="Cerrar detalle">×</button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+    <div id="drawer-footer" class="drawer-footer"></div>
+  </aside>
 
-  <div id="modal-backdrop" class="modal-backdrop hidden"></div>
- 
-  <script>
-    // Asegurar que el modal esté oculto al cargar la página
-    document.addEventListener('DOMContentLoaded', function() {
-      const modal = document.getElementById('modal');
-      const modalBackdrop = document.getElementById('modal-backdrop');
-      if (modal && !modal.classList.contains('hidden')) {
-        modal.classList.add('hidden');
-      }
-      if (modalBackdrop && !modalBackdrop.classList.contains('hidden')) {
-        modalBackdrop.classList.add('hidden');
-      }
-    });
-  </script>
+  <!-- Modal de ficha de proveedor -->
+  <div id="modal-backdrop" class="backdrop hidden"></div>
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">Registro SECOP II · qmzu-gj57</p>
+          <h3 id="modal-title">Proveedor</h3>
+        </div>
+        <button id="modal-close" class="close-btn" type="button" aria-label="Cerrar ventana">×</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
   <script src="/static/app.js" defer></script>
 </body>
 </html>
